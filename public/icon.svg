@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="24" fill="#166534" />
+  <path d="M64 18 L100 32 V62 C100 84 84 101 64 110 C44 101 28 84 28 62 V32 Z" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" />
+  <text x="64" y="72" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="30" fill="#ffffff">UP</text>
+</svg>

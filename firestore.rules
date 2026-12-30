@@ -1,0 +1,781 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'upjsacharlie@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        (
+          !('autorizacaoId' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
+          (
+            exists(/databases/$(database)/documents/usuariosAutorizados/$(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.autorizacaoId)) &&
+            get(/databases/$(database)/documents/usuariosAutorizados/$(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.autorizacaoId)).data.ativo == true
+          )
+        )
+      );
+    }
+
+    function isAdminWithAccessControl() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        'autorizacaoId' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data &&
+        exists(/databases/$(database)/documents/usuariosAutorizados/$(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.autorizacaoId)) &&
+        get(/databases/$(database)/documents/usuariosAutorizados/$(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.autorizacaoId)).data.ativo == true &&
+        get(/databases/$(database)/documents/usuariosAutorizados/$(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.autorizacaoId)).data.papel == 'administrador' &&
+        'controle_acesso' in get(/databases/$(database)/documents/usuariosAutorizados/$(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.autorizacaoId)).data.permissoes
+      );
+    }
+
+    function isOpenIntersticio(intersticioId) {
+      return get(/databases/$(database)/documents/intersticios/$(intersticioId)).data.status == 'inscricoes_abertas';
+    }
+
+    function isDestaqueFormOpen(intersticioId) {
+      return isOpenIntersticio(intersticioId);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['email', 'nome', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'nome', 'role', 'autorizacaoId', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120
+        && data.role == 'admin'
+        && (!('autorizacaoId' in data) || isValidId(data.autorizacaoId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsuarioAutorizado(data) {
+      return data.keys().hasAll(['email', 'uid', 'servidorId', 'servidorQra', 'servidorMatricula', 'servidorNome', 'papel', 'permissoes', 'ativo', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'uid', 'servidorId', 'servidorQra', 'servidorMatricula', 'servidorNome', 'papel', 'permissoes', 'ativo', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.uid is string && data.uid.size() <= 128
+        && isValidId(data.servidorId)
+        && data.servidorQra is string && data.servidorQra.size() >= 1 && data.servidorQra.size() <= 60
+        && data.servidorMatricula is string && data.servidorMatricula.size() >= 1 && data.servidorMatricula.size() <= 30
+        && data.servidorNome is string && data.servidorNome.size() >= 1 && data.servidorNome.size() <= 140
+        && data.papel in ['administrador', 'operador', 'consulta']
+        && data.permissoes is list && data.permissoes.size() <= 10
+        && data.permissoes.hasOnly(['painel', 'intersticios', 'distribuicao', 'calendario', 'inscricao', 'cadastros', 'relatorios', 'controle_acesso'])
+        && (data.permissoes.size() == 0 || data.permissoes[0] is string)
+        && data.ativo is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLogAtividade(data) {
+      return data.keys().hasAll(['acao', 'modulo', 'entidadeTipo', 'entidadeId', 'descricao', 'responsavelUid', 'responsavelEmail', 'responsavelServidorId', 'responsavelQra', 'responsavelMatricula', 'responsavelNome', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['acao', 'modulo', 'entidadeTipo', 'entidadeId', 'descricao', 'responsavelUid', 'responsavelEmail', 'responsavelServidorId', 'responsavelQra', 'responsavelMatricula', 'responsavelNome', 'createdAt', 'updatedAt'])
+        && data.acao is string && data.acao.size() >= 1 && data.acao.size() <= 80
+        && data.modulo is string && data.modulo.size() >= 1 && data.modulo.size() <= 60
+        && data.entidadeTipo is string && data.entidadeTipo.size() <= 60
+        && data.entidadeId is string && data.entidadeId.size() <= 128
+        && data.descricao is string && data.descricao.size() >= 1 && data.descricao.size() <= 500
+        && data.responsavelUid is string && data.responsavelUid.size() >= 1 && data.responsavelUid.size() <= 128
+        && data.responsavelEmail is string && data.responsavelEmail.size() >= 3 && data.responsavelEmail.size() <= 160
+        && data.responsavelServidorId is string && data.responsavelServidorId.size() <= 128
+        && data.responsavelQra is string && data.responsavelQra.size() <= 60
+        && data.responsavelMatricula is string && data.responsavelMatricula.size() <= 30
+        && data.responsavelNome is string && data.responsavelNome.size() <= 140
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUnidade(data) {
+      return data.keys().hasAll(['nome', 'sigla', 'ativo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['nome', 'sigla', 'ativo', 'createdAt', 'updatedAt'])
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120
+        && data.sigla is string && data.sigla.size() >= 1 && data.sigla.size() <= 20
+        && data.ativo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEquipe(data) {
+      return data.keys().hasAll(['nome', 'chefe', 'subchefe', 'ativo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['nome', 'chefe', 'subchefe', 'ativo', 'createdAt', 'updatedAt'])
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120
+        && data.chefe is string && data.chefe.size() <= 120
+        && data.subchefe is string && data.subchefe.size() <= 120
+        && data.ativo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPosto(data) {
+      return data.keys().hasAll(['nome', 'descricao', 'ativo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['nome', 'descricao', 'ativo', 'isRotina', 'createdAt', 'updatedAt'])
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120
+        && data.descricao is string && data.descricao.size() <= 500
+        && data.ativo is bool
+        && (!('isRotina' in data) || data.isRotina is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCriterioPrioridade(data) {
+      return data.keys().hasAll(['nome', 'chave', 'peso', 'ordem', 'status', 'comportamento', 'descricao', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['nome', 'chave', 'peso', 'ordem', 'status', 'comportamento', 'descricao', 'createdAt', 'updatedAt'])
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120
+        && data.chave in ['penalizacao_percentual', 'chefia_equipe']
+        && data.peso is number && data.peso >= 0 && data.peso <= 1000
+        && data.ordem is number && data.ordem >= 1 && data.ordem <= 100
+        && data.status in ['ativo', 'inativo']
+        && data.comportamento in ['maior_melhor', 'menor_melhor']
+        && data.descricao is string && data.descricao.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServidor(data) {
+      return data.keys().hasAll(['matricula', 'nome', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'penalizacao', 'extrasHistoricas', 'status', 'inicioStatus', 'prazoStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['matricula', 'nome', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'penalizacao', 'extrasHistoricas', 'status', 'inicioStatus', 'prazoStatus', 'isAdm', 'createdAt', 'updatedAt'])
+        && data.matricula is string && data.matricula.size() >= 1 && data.matricula.size() <= 30
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 140
+        && data.qra is string && data.qra.size() >= 1 && data.qra.size() <= 60
+        && isValidId(data.unidadeId)
+        && data.unidadeSigla is string && data.unidadeSigla.size() <= 20
+        && isValidId(data.equipeId)
+        && data.equipeNome is string && data.equipeNome.size() <= 120
+        && data.penalizacao is number && data.penalizacao >= 0 && data.penalizacao <= 100
+        && data.extrasHistoricas is number && data.extrasHistoricas >= 0 && data.extrasHistoricas <= 100000
+        && data.status in ['ativo', 'afastado', 'ferias', 'licenca', 'suspenso', 'inativo']
+        && data.inicioStatus is string && data.inicioStatus.size() <= 20
+        && data.prazoStatus is string && data.prazoStatus.size() <= 20
+        && (!('isAdm' in data) || data.isAdm is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServidorContato(data) {
+      return data.keys().hasAll(['servidorId', 'email', 'telefone', 'emailAnteriorVerificado', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['servidorId', 'email', 'telefone', 'emailAnteriorVerificado', 'createdAt', 'updatedAt'])
+        && isValidId(data.servidorId)
+        && data.email is string && data.email.size() <= 160
+        && data.telefone is string && data.telefone.size() <= 40
+        && data.emailAnteriorVerificado is string && data.emailAnteriorVerificado.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatriculaLookup(data) {
+      return data.keys().hasAll(['servidorId', 'matricula', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'status', 'emailHash', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['servidorId', 'matricula', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'status', 'emailHash', 'createdAt', 'updatedAt'])
+        && isValidId(data.servidorId)
+        && data.matricula is string && data.matricula.size() >= 1 && data.matricula.size() <= 30
+        && data.qra is string && data.qra.size() >= 1 && data.qra.size() <= 60
+        && isValidId(data.unidadeId)
+        && data.unidadeSigla is string && data.unidadeSigla.size() <= 20
+        && isValidId(data.equipeId)
+        && data.equipeNome is string && data.equipeNome.size() <= 120
+        && data.status in ['ativo', 'afastado', 'ferias', 'licenca', 'suspenso', 'inativo']
+        && data.emailHash is string && data.emailHash.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQraLookup(data) {
+      return data.keys().hasAll(['servidorId', 'matricula', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['servidorId', 'matricula', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.servidorId)
+        && data.matricula is string && data.matricula.size() >= 1 && data.matricula.size() <= 30
+        && data.qra is string && data.qra.size() >= 1 && data.qra.size() <= 60
+        && isValidId(data.unidadeId)
+        && data.unidadeSigla is string && data.unidadeSigla.size() <= 20
+        && isValidId(data.equipeId)
+        && data.equipeNome is string && data.equipeNome.size() <= 120
+        && data.status in ['ativo', 'afastado', 'ferias', 'licenca', 'suspenso', 'inativo']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPendenciaCadastro(data) {
+      return data.keys().hasAll(['intersticioId', 'matricula', 'nome', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'email', 'telefone', 'pretensaoHoras', 'vagasIds', 'status', 'uid', 'observacaoGestor', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['intersticioId', 'matricula', 'nome', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'email', 'telefone', 'pretensaoHoras', 'vagasIds', 'status', 'uid', 'observacaoGestor', 'createdAt', 'updatedAt'])
+        && isValidId(data.intersticioId)
+        && data.matricula is string && data.matricula.size() >= 1 && data.matricula.size() <= 30
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 140
+        && data.qra is string && data.qra.size() >= 1 && data.qra.size() <= 60
+        && isValidId(data.unidadeId)
+        && data.unidadeSigla is string && data.unidadeSigla.size() <= 20
+        && isValidId(data.equipeId)
+        && data.equipeNome is string && data.equipeNome.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.telefone is string && data.telefone.size() >= 1 && data.telefone.size() <= 40
+        && data.pretensaoHoras is number && data.pretensaoHoras >= 1 && data.pretensaoHoras <= 96
+        && data.vagasIds is list && data.vagasIds.size() <= 120
+        && (data.vagasIds.size() == 0 || data.vagasIds[0] is string)
+        && data.status in ['pendente', 'aprovado', 'rejeitado']
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.observacaoGestor is string && data.observacaoGestor.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIntersticio(data) {
+      return data.keys().hasAll(['descricao', 'dataInicio', 'dataFim', 'aberturaInscricoes', 'fechamentoInscricoes', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['descricao', 'dataInicio', 'dataFim', 'aberturaInscricoes', 'fechamentoInscricoes', 'status', 'destaqueVagasExtras', 'destaqueMaxIndicacoesPorGestor', 'destaqueFormularioAberto', 'admRestringirCotaJusta', 'admVagasBonus', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.descricao is string && data.descricao.size() >= 1 && data.descricao.size() <= 200
+        && data.dataInicio is string && data.dataInicio.size() >= 10 && data.dataInicio.size() <= 20
+        && data.dataFim is string && data.dataFim.size() >= 10 && data.dataFim.size() <= 20
+        && data.aberturaInscricoes is string && data.aberturaInscricoes.size() >= 10 && data.aberturaInscricoes.size() <= 30
+        && data.fechamentoInscricoes is string && data.fechamentoInscricoes.size() >= 10 && data.fechamentoInscricoes.size() <= 30
+        && data.status in ['criacao', 'inscricoes_abertas', 'inscricoes_encerradas', 'distribuido']
+        && (!('destaqueVagasExtras' in data) || (data.destaqueVagasExtras is number && data.destaqueVagasExtras >= 0 && data.destaqueVagasExtras <= 20))
+        && (!('destaqueMaxIndicacoesPorGestor' in data) || (data.destaqueMaxIndicacoesPorGestor is number && data.destaqueMaxIndicacoesPorGestor >= 1 && data.destaqueMaxIndicacoesPorGestor <= 50))
+        && (!('destaqueFormularioAberto' in data) || data.destaqueFormularioAberto is bool)
+        && (!('admRestringirCotaJusta' in data) || data.admRestringirCotaJusta is bool)
+        && (!('admVagasBonus' in data) || (data.admVagasBonus is number && data.admVagasBonus >= 0 && data.admVagasBonus <= 20))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVaga(data) {
+      return data.keys().hasAll(['intersticioId', 'data', 'postoId', 'postoNome', 'horaInicial', 'quantidadeHoras', 'quantidadeVagas', 'observacoes', 'ativa', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['intersticioId', 'data', 'postoId', 'postoNome', 'horaInicial', 'quantidadeHoras', 'quantidadeVagas', 'observacoes', 'ativa', 'createdAt', 'updatedAt'])
+        && isValidId(data.intersticioId)
+        && data.data is string && data.data.size() >= 10 && data.data.size() <= 20
+        && isValidId(data.postoId)
+        && data.postoNome is string && data.postoNome.size() >= 1 && data.postoNome.size() <= 120
+        && data.horaInicial is string && data.horaInicial.size() >= 5 && data.horaInicial.size() <= 10
+        && data.quantidadeHoras is number && data.quantidadeHoras >= 1 && data.quantidadeHoras <= 24
+        && data.quantidadeVagas is number && data.quantidadeVagas >= 1 && data.quantidadeVagas <= 100
+        && data.observacoes is string && data.observacoes.size() <= 500
+        && data.ativa is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInscricao(data) {
+      return data.keys().hasAll(['intersticioId', 'vagaId', 'servidorId', 'servidorNome', 'servidorQra', 'servidorMatricula', 'unidadeSigla', 'equipeNome', 'postoId', 'postoNome', 'data', 'horaInicial', 'quantidadeHoras', 'pretensaoHoras', 'prioridadePreferencia', 'uid', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['intersticioId', 'vagaId', 'servidorId', 'servidorNome', 'servidorQra', 'servidorMatricula', 'unidadeSigla', 'equipeNome', 'postoId', 'postoNome', 'data', 'horaInicial', 'quantidadeHoras', 'pretensaoHoras', 'prioridadePreferencia', 'codigoDesempate', 'origemInscricao', 'uid', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.intersticioId)
+        && isValidId(data.vagaId)
+        && isValidId(data.servidorId)
+        && data.servidorNome is string && data.servidorNome.size() >= 1 && data.servidorNome.size() <= 140
+        && data.servidorQra is string && data.servidorQra.size() >= 1 && data.servidorQra.size() <= 60
+        && data.servidorMatricula is string && data.servidorMatricula.size() >= 1 && data.servidorMatricula.size() <= 30
+        && data.unidadeSigla is string && data.unidadeSigla.size() <= 20
+        && data.equipeNome is string && data.equipeNome.size() <= 120
+        && isValidId(data.postoId)
+        && data.postoNome is string && data.postoNome.size() >= 1 && data.postoNome.size() <= 120
+        && data.data is string && data.data.size() >= 10 && data.data.size() <= 20
+        && data.horaInicial is string && data.horaInicial.size() >= 5 && data.horaInicial.size() <= 10
+        && data.quantidadeHoras is number && data.quantidadeHoras >= 1 && data.quantidadeHoras <= 24
+        && data.pretensaoHoras is number && data.pretensaoHoras >= 1 && data.pretensaoHoras <= 96
+        && data.prioridadePreferencia is number && data.prioridadePreferencia >= 1 && data.prioridadePreferencia <= 100
+        && (!('codigoDesempate' in data) || (data.codigoDesempate is string && data.codigoDesempate.size() >= 4 && data.codigoDesempate.size() <= 32))
+        && (!('origemInscricao' in data) || data.origemInscricao in ['regular', 'pos_encerramento'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.status in ['inscrito', 'cancelado']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInscricaoResumo(data) {
+      return data.keys().hasAll(['intersticioId', 'servidorId', 'vagasIds', 'pretensaoHoras', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['intersticioId', 'servidorId', 'vagasIds', 'pretensaoHoras', 'codigoDesempate', 'origemInscricao', 'historicoEdicoes', 'createdAt', 'updatedAt'])
+        && isValidId(data.intersticioId)
+        && isValidId(data.servidorId)
+        && data.vagasIds is list && data.vagasIds.size() <= 120
+        && (data.vagasIds.size() == 0 || data.vagasIds[0] is string)
+        && data.pretensaoHoras is number && data.pretensaoHoras >= 1 && data.pretensaoHoras <= 96
+        && (!('codigoDesempate' in data) || (data.codigoDesempate is string && data.codigoDesempate.size() >= 4 && data.codigoDesempate.size() <= 32))
+        && (!('origemInscricao' in data) || data.origemInscricao in ['regular', 'pos_encerramento'])
+        && (!('historicoEdicoes' in data) || (
+          data.historicoEdicoes is list
+          && data.historicoEdicoes.size() <= 50
+          && (data.historicoEdicoes.size() == 0 || (data.historicoEdicoes[0] is string && data.historicoEdicoes[0].size() <= 240))
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAlocacao(data) {
+      return data.keys().hasAll(['intersticioId', 'vagaId', 'slotIndex', 'data', 'postoId', 'postoNome', 'horaInicial', 'quantidadeHoras', 'servidorId', 'servidorNome', 'servidorQra', 'servidorMatricula', 'unidadeSigla', 'equipeNome', 'origem', 'pontuacaoCalculada', 'observacaoAjuste', 'publicada', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['intersticioId', 'vagaId', 'slotIndex', 'data', 'postoId', 'postoNome', 'horaInicial', 'quantidadeHoras', 'servidorId', 'servidorNome', 'servidorQra', 'servidorMatricula', 'unidadeSigla', 'equipeNome', 'origem', 'pontuacaoCalculada', 'observacaoAjuste', 'publicada', 'createdAt', 'updatedAt'])
+        && isValidId(data.intersticioId)
+        && isValidId(data.vagaId)
+        && data.slotIndex is number && data.slotIndex >= 1 && data.slotIndex <= 100
+        && data.data is string && data.data.size() >= 10 && data.data.size() <= 20
+        && isValidId(data.postoId)
+        && data.postoNome is string && data.postoNome.size() >= 1 && data.postoNome.size() <= 120
+        && data.horaInicial is string && data.horaInicial.size() >= 5 && data.horaInicial.size() <= 10
+        && data.quantidadeHoras is number && data.quantidadeHoras >= 1 && data.quantidadeHoras <= 24
+        && isValidId(data.servidorId)
+        && data.servidorNome is string && data.servidorNome.size() >= 1 && data.servidorNome.size() <= 140
+        && data.servidorQra is string && data.servidorQra.size() >= 1 && data.servidorQra.size() <= 60
+        && data.servidorMatricula is string && data.servidorMatricula.size() >= 1 && data.servidorMatricula.size() <= 30
+        && data.unidadeSigla is string && data.unidadeSigla.size() <= 20
+        && data.equipeNome is string && data.equipeNome.size() <= 120
+        && data.origem in ['automatica', 'aut_adm', 'aut_chefia', 'aut_bonus', 'manual_fracao', 'ajuste_gestor', 'troca']
+        && data.pontuacaoCalculada is number
+        && data.observacaoAjuste is string && data.observacaoAjuste.size() <= 300
+        && data.publicada is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHistoricoAjuste(data) {
+      return data.keys().hasAll(['intersticioId', 'tipo', 'resumo', 'autorEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['intersticioId', 'tipo', 'resumo', 'autorEmail', 'createdAt', 'updatedAt'])
+        && isValidId(data.intersticioId)
+        && data.tipo in ['distribuicao_inicial', 'atribuicao_fracao', 'realocacao', 'retirada', 'troca_postos']
+        && data.resumo is string && data.resumo.size() >= 1 && data.resumo.size() <= 400
+        && data.autorEmail is string && data.autorEmail.size() >= 3 && data.autorEmail.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIndicacaoDestaque(data) {
+      return data.keys().hasAll(['intersticioId', 'servidorId', 'servidorNome', 'servidorQra', 'servidorMatricula', 'equipeNome', 'gestorMatricula', 'gestorNome', 'gestorQra', 'gestorCargo', 'gestorSetor', 'justificativa', 'status', 'uid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['intersticioId', 'servidorId', 'servidorNome', 'servidorQra', 'servidorMatricula', 'equipeNome', 'gestorMatricula', 'gestorNome', 'gestorQra', 'gestorCargo', 'gestorSetor', 'justificativa', 'status', 'uid', 'createdAt', 'updatedAt'])
+        && isValidId(data.intersticioId)
+        && isValidId(data.servidorId)
+        && data.servidorNome is string && data.servidorNome.size() >= 1 && data.servidorNome.size() <= 140
+        && data.servidorQra is string && data.servidorQra.size() >= 1 && data.servidorQra.size() <= 60
+        && data.servidorMatricula is string && data.servidorMatricula.size() >= 1 && data.servidorMatricula.size() <= 30
+        && data.equipeNome is string && data.equipeNome.size() <= 120
+        && data.gestorMatricula is string && data.gestorMatricula.size() >= 1 && data.gestorMatricula.size() <= 30
+        && data.gestorNome is string && data.gestorNome.size() >= 1 && data.gestorNome.size() <= 140
+        && data.gestorQra is string && data.gestorQra.size() >= 1 && data.gestorQra.size() <= 60
+        && data.gestorCargo in ['Chefe de Equipe', 'Subchefe', 'Direção', 'Encarregado de Setor']
+        && data.gestorSetor is string && data.gestorSetor.size() <= 120
+        && data.justificativa is string && data.justificativa.size() <= 400
+        && data.status in ['pendente', 'aprovado', 'rejeitado']
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIndicacaoDestaqueResumo(data) {
+      return data.keys().hasAll(['intersticioId', 'gestorMatriculaKey', 'indicadosMatriculas', 'indicadosLabels', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['intersticioId', 'gestorMatriculaKey', 'indicadosMatriculas', 'indicadosLabels', 'createdAt', 'updatedAt'])
+        && isValidId(data.intersticioId)
+        && data.gestorMatriculaKey is string && data.gestorMatriculaKey.size() >= 1 && data.gestorMatriculaKey.size() <= 64
+        && data.indicadosMatriculas is list && data.indicadosMatriculas.size() <= 50
+        && (data.indicadosMatriculas.size() == 0 || data.indicadosMatriculas[0] is string)
+        && data.indicadosLabels is list && data.indicadosLabels.size() <= 50
+        && (data.indicadosLabels.size() == 0 || (data.indicadosLabels[0] is string && data.indicadosLabels[0].size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Match Blocks ---
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isAdminWithAccessControl() || (isVerifiedUser() && adminId == request.auth.uid));
+      allow list: if isAdminWithAccessControl();
+      allow create: if isValidId(adminId) && isValidAdmin(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && (
+          isAdminWithAccessControl() ||
+          (
+            isVerifiedUser()
+            && adminId == request.auth.uid
+            && 'autorizacaoId' in incoming()
+            && exists(/databases/$(database)/documents/usuariosAutorizados/$(incoming().autorizacaoId))
+            && get(/databases/$(database)/documents/usuariosAutorizados/$(incoming().autorizacaoId)).data.ativo == true
+            && get(/databases/$(database)/documents/usuariosAutorizados/$(incoming().autorizacaoId)).data.email == request.auth.token.email.lower()
+          )
+        );
+      allow update: if isValidId(adminId) && isValidAdmin(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          (isAdminWithAccessControl() && incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'email', 'autorizacaoId', 'updatedAt'])) ||
+          (
+            isVerifiedUser()
+            && adminId == request.auth.uid
+            && 'autorizacaoId' in incoming()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'email', 'autorizacaoId', 'updatedAt'])
+            && exists(/databases/$(database)/documents/usuariosAutorizados/$(incoming().autorizacaoId))
+            && get(/databases/$(database)/documents/usuariosAutorizados/$(incoming().autorizacaoId)).data.ativo == true
+            && get(/databases/$(database)/documents/usuariosAutorizados/$(incoming().autorizacaoId)).data.email == request.auth.token.email.lower()
+          )
+        );
+      allow delete: if isValidId(adminId) && isAdminWithAccessControl();
+    }
+
+    match /usuariosAutorizados/{authId} {
+      allow get: if isValidId(authId) && (
+        isAdminWithAccessControl() ||
+        (isVerifiedUser() && existing().email == request.auth.token.email.lower())
+      );
+      allow list: if isAdminWithAccessControl() || (
+        isVerifiedUser() && existing().email == request.auth.token.email.lower()
+      );
+      allow create: if isValidId(authId) && isAdminWithAccessControl() && isValidUsuarioAutorizado(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/servidores/$(incoming().servidorId));
+      allow update: if isValidId(authId) && isValidUsuarioAutorizado(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          (isAdminWithAccessControl() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'uid', 'servidorId', 'servidorQra', 'servidorMatricula', 'servidorNome', 'papel', 'permissoes', 'ativo', 'updatedAt'])) ||
+          (
+            isVerifiedUser()
+            && existing().ativo == true
+            && existing().email == request.auth.token.email.lower()
+            && incoming().uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(authId) && isAdminWithAccessControl();
+    }
+
+    match /logsAtividade/{logId} {
+      allow get: if isValidId(logId) && isAdminWithAccessControl();
+      allow list: if isAdminWithAccessControl();
+      allow create: if isValidId(logId) && isAdmin() && isValidLogAtividade(incoming())
+        && incoming().responsavelUid == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /unidades/{unidadeId} {
+      allow get: if isValidId(unidadeId) && (isAdmin() || existing().ativo == true);
+      allow list: if isAdmin() || existing().ativo == true;
+      allow create: if isValidId(unidadeId) && isAdmin() && isValidUnidade(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(unidadeId) && isAdmin() && isValidUnidade(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'sigla', 'ativo', 'updatedAt']);
+      allow delete: if isValidId(unidadeId) && isAdmin();
+    }
+
+    match /equipes/{equipeId} {
+      allow get: if isValidId(equipeId) && (isAdmin() || existing().ativo == true);
+      allow list: if isAdmin() || existing().ativo == true;
+      allow create: if isValidId(equipeId) && isAdmin() && isValidEquipe(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(equipeId) && isAdmin() && isValidEquipe(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'chefe', 'subchefe', 'ativo', 'updatedAt']);
+      allow delete: if isValidId(equipeId) && isAdmin();
+    }
+
+    match /postos/{postoId} {
+      allow get: if isValidId(postoId) && (isAdmin() || existing().ativo == true);
+      allow list: if isAdmin() || existing().ativo == true;
+      allow create: if isValidId(postoId) && isAdmin() && isValidPosto(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(postoId) && isAdmin() && isValidPosto(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'descricao', 'ativo', 'isRotina', 'updatedAt']);
+      allow delete: if isValidId(postoId) && isAdmin();
+    }
+
+    match /criteriosPrioridade/{criterioId} {
+      allow get: if isValidId(criterioId) && (isAdmin() || existing().status == 'ativo');
+      allow list: if isAdmin() || existing().status == 'ativo';
+      allow create: if isValidId(criterioId) && isAdmin() && isValidCriterioPrioridade(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(criterioId) && isAdmin() && isValidCriterioPrioridade(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'chave', 'peso', 'ordem', 'status', 'comportamento', 'descricao', 'updatedAt']);
+      allow delete: if isValidId(criterioId) && isAdmin();
+    }
+
+    // Servidores completos restritos a gestores (impede acesso de candidatos a dados de outros usuários)
+    match /servidores/{servidorId} {
+      allow get: if isValidId(servidorId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(servidorId) && isAdmin() && isValidServidor(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(servidorId) && isAdmin() && isValidServidor(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['matricula', 'nome', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'penalizacao', 'extrasHistoricas', 'status', 'inicioStatus', 'prazoStatus', 'isAdm', 'updatedAt']);
+      allow delete: if isValidId(servidorId) && isAdmin();
+    }
+
+    match /servidoresContato/{servidorId} {
+      allow get: if isValidId(servidorId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(servidorId) && isAdmin() && isValidServidorContato(incoming())
+        && incoming().servidorId == servidorId
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(servidorId) && isValidServidorContato(incoming())
+        && incoming().servidorId == existing().servidorId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'telefone', 'emailAnteriorVerificado', 'updatedAt'])) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailAnteriorVerificado', 'updatedAt'])
+            && incoming().email.size() >= 3
+            && (
+              existing().email == '' ||
+              (incoming().emailAnteriorVerificado.size() >= 3 && incoming().emailAnteriorVerificado.lower() == existing().email.lower())
+            )
+          )
+        );
+      allow delete: if isValidId(servidorId) && isAdmin();
+    }
+
+    // Consulta pontual por matrícula (get apenas, list proibido para não-admins)
+    match /matriculasLookup/{matriculaKey} {
+      allow get: if isValidId(matriculaKey);
+      allow list: if isAdmin();
+      allow create: if isValidId(matriculaKey) && isAdmin() && isValidMatriculaLookup(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(matriculaKey) && isValidMatriculaLookup(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().servidorId == existing().servidorId
+            && incoming().matricula == existing().matricula
+            && incoming().emailHash.size() == 64
+            && incoming().diff(existing()).affectedKeys().hasOnly(['emailHash', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/servidoresContato/$(existing().servidorId)).data.updatedAt == request.time
+          )
+        );
+      allow delete: if isValidId(matriculaKey) && isAdmin();
+    }
+
+    // Consulta pontual por QRA (get apenas, sem listagem e sem dados sensíveis)
+    match /qrasLookup/{qraKey} {
+      allow get: if isValidId(qraKey);
+      allow list: if isAdmin();
+      allow create: if isValidId(qraKey) && isAdmin() && isValidQraLookup(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(qraKey) && isAdmin() && isValidQraLookup(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['servidorId', 'matricula', 'qra', 'unidadeId', 'unidadeSigla', 'equipeId', 'equipeNome', 'status', 'updatedAt']);
+      allow delete: if isValidId(qraKey) && isAdmin();
+    }
+
+    match /pendenciasCadastro/{pendenciaId} {
+      allow get: if isValidId(pendenciaId) && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
+      allow create: if isValidId(pendenciaId) && isValidPendenciaCadastro(incoming())
+        && (
+          (isVerifiedUser() && incoming().uid == request.auth.uid) ||
+          (!isSignedIn() && incoming().uid.matches('^anon_[a-zA-Z0-9_\\-]+$'))
+        )
+        && incoming().status == 'pendente'
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && isOpenIntersticio(incoming().intersticioId);
+      allow update: if isValidId(pendenciaId) && isAdmin() && isValidPendenciaCadastro(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'observacaoGestor', 'updatedAt']);
+      allow delete: if isValidId(pendenciaId) && isAdmin();
+    }
+
+    match /intersticios/{intersticioId} {
+      allow get: if isValidId(intersticioId) && (isAdmin() || existing().status in ['inscricoes_abertas', 'inscricoes_encerradas', 'distribuido']);
+      allow list: if isAdmin() || existing().status in ['inscricoes_abertas', 'inscricoes_encerradas', 'distribuido'];
+      allow create: if isValidId(intersticioId) && isAdmin() && isValidIntersticio(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(intersticioId) && isAdmin() && isValidIntersticio(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['descricao', 'dataInicio', 'dataFim', 'aberturaInscricoes', 'fechamentoInscricoes', 'status', 'destaqueVagasExtras', 'destaqueMaxIndicacoesPorGestor', 'destaqueFormularioAberto', 'admRestringirCotaJusta', 'admVagasBonus', 'updatedAt']);
+      allow delete: if isValidId(intersticioId) && isAdmin();
+    }
+
+    match /vagas/{vagaId} {
+      allow get: if isValidId(vagaId) && (isAdmin() || existing().ativa == true);
+      allow list: if isAdmin() || existing().ativa == true;
+      allow create: if isValidId(vagaId) && isAdmin() && isValidVaga(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/intersticios/$(incoming().intersticioId));
+      allow update: if isValidId(vagaId) && isAdmin() && isValidVaga(incoming())
+        && incoming().intersticioId == existing().intersticioId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['data', 'postoId', 'postoNome', 'horaInicial', 'quantidadeHoras', 'quantidadeVagas', 'observacoes', 'ativa', 'updatedAt']);
+      allow delete: if isValidId(vagaId) && isAdmin();
+    }
+
+    match /inscricoes/{inscricaoId} {
+      allow get: if isValidId(inscricaoId) && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
+      allow create: if isValidId(inscricaoId) && isValidInscricao(incoming())
+        && 'codigoDesempate' in incoming()
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/intersticios/$(incoming().intersticioId))
+        && existsAfter(/databases/$(database)/documents/servidores/$(incoming().servidorId))
+        && (
+          isAdmin() ||
+          (
+            inscricaoId == ('ins_' + incoming().intersticioId + '__' + incoming().servidorId + '__' + incoming().vagaId)
+            && isOpenIntersticio(incoming().intersticioId)
+            && (!('origemInscricao' in incoming()) || incoming().origemInscricao == 'regular')
+            && (
+              (isVerifiedUser() && incoming().uid == request.auth.uid) ||
+              incoming().uid == ('anon_' + incoming().servidorId)
+            )
+          )
+        );
+      allow update: if isValidId(inscricaoId) && isValidInscricao(incoming())
+        && incoming().intersticioId == existing().intersticioId
+        && incoming().vagaId == existing().vagaId
+        && incoming().servidorId == existing().servidorId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOpenIntersticio(existing().intersticioId)
+            && (
+              inscricaoId == ('ins_' + existing().intersticioId + '__' + existing().servidorId + '__' + existing().vagaId) ||
+              (isVerifiedUser() && existing().uid == request.auth.uid)
+            )
+            && (!('codigoDesempate' in existing()) || incoming().codigoDesempate == existing().codigoDesempate)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pretensaoHoras', 'prioridadePreferencia', 'codigoDesempate', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(inscricaoId) && (
+        isAdmin() ||
+        (
+          isOpenIntersticio(existing().intersticioId)
+          && (
+            inscricaoId == ('ins_' + existing().intersticioId + '__' + existing().servidorId + '__' + existing().vagaId) ||
+            (isVerifiedUser() && existing().uid == request.auth.uid)
+          )
+        )
+      );
+    }
+
+    match /inscricoesResumo/{resumoId} {
+      allow get: if isValidId(resumoId);
+      allow list: if isAdmin();
+      allow create: if isValidId(resumoId) && isValidInscricaoResumo(incoming())
+        && 'codigoDesempate' in incoming()
+        && resumoId == (incoming().intersticioId + '__' + incoming().servidorId)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOpenIntersticio(incoming().intersticioId)
+            && (!('origemInscricao' in incoming()) || incoming().origemInscricao == 'regular')
+            && existsAfter(/databases/$(database)/documents/servidores/$(incoming().servidorId))
+          )
+        );
+      allow update: if isValidId(resumoId) && isValidInscricaoResumo(incoming())
+        && incoming().intersticioId == existing().intersticioId
+        && incoming().servidorId == existing().servidorId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOpenIntersticio(existing().intersticioId)
+            && (!('codigoDesempate' in existing()) || incoming().codigoDesempate == existing().codigoDesempate)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['vagasIds', 'pretensaoHoras', 'codigoDesempate', 'historicoEdicoes', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(resumoId) && isAdmin();
+    }
+
+    match /alocacoes/{alocacaoId} {
+      allow get: if isValidId(alocacaoId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(alocacaoId) && isAdmin() && isValidAlocacao(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/intersticios/$(incoming().intersticioId));
+      allow update: if isValidId(alocacaoId) && isAdmin() && isValidAlocacao(incoming())
+        && incoming().intersticioId == existing().intersticioId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['vagaId', 'slotIndex', 'data', 'postoId', 'postoNome', 'horaInicial', 'quantidadeHoras', 'servidorId', 'servidorNome', 'servidorQra', 'servidorMatricula', 'unidadeSigla', 'equipeNome', 'origem', 'pontuacaoCalculada', 'observacaoAjuste', 'publicada', 'updatedAt']);
+      allow delete: if isValidId(alocacaoId) && isAdmin();
+    }
+
+    match /historicoAjustes/{ajusteId} {
+      allow get: if isValidId(ajusteId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(ajusteId) && isAdmin() && isValidHistoricoAjuste(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(ajusteId) && isAdmin() && isValidHistoricoAjuste(incoming())
+        && incoming().intersticioId == existing().intersticioId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['resumo', 'updatedAt']);
+      allow delete: if isValidId(ajusteId) && isAdmin();
+    }
+
+    match /indicacoesDestaque/{indicacaoId} {
+      allow get: if isValidId(indicacaoId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(indicacaoId) && isValidIndicacaoDestaque(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/intersticios/$(incoming().intersticioId))
+        && (
+          isAdmin() ||
+          (
+            isDestaqueFormOpen(incoming().intersticioId)
+            && incoming().status == 'pendente'
+            && (
+              (isVerifiedUser() && incoming().uid == request.auth.uid) ||
+              (!isSignedIn() && incoming().uid.matches('^anon_[a-zA-Z0-9_\\-]+$'))
+            )
+          )
+        );
+      allow update: if isValidId(indicacaoId) && isAdmin() && isValidIndicacaoDestaque(incoming())
+        && incoming().intersticioId == existing().intersticioId
+        && incoming().servidorId == existing().servidorId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'justificativa', 'updatedAt']);
+      allow delete: if isValidId(indicacaoId) && isAdmin();
+    }
+
+    match /indicacoesDestaqueResumo/{resumoId} {
+      allow get: if isValidId(resumoId);
+      allow list: if isAdmin();
+      allow create: if isValidId(resumoId) && isValidIndicacaoDestaqueResumo(incoming())
+        && resumoId == (incoming().intersticioId + '__' + incoming().gestorMatriculaKey)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          isDestaqueFormOpen(incoming().intersticioId)
+        );
+      allow update: if isValidId(resumoId) && isValidIndicacaoDestaqueResumo(incoming())
+        && incoming().intersticioId == existing().intersticioId
+        && incoming().gestorMatriculaKey == existing().gestorMatriculaKey
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isDestaqueFormOpen(existing().intersticioId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['indicadosMatriculas', 'indicadosLabels', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(resumoId) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "EscalaExtra",
+  "description": "Sistema de controle, inscrição, distribuição igualitária e acompanhamento de vagas de serviço extra.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

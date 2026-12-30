@@ -1,0 +1,608 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Administrador ou gestor autorizado do sistema de escalas extras.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "nome": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "autorizacaoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "nome", "role", "createdAt", "updatedAt"]
+    },
+    "Unidade": {
+      "title": "Unidade",
+      "description": "Unidade operacional ou administrativa.",
+      "type": "object",
+      "properties": {
+        "nome": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sigla": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "ativo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nome", "sigla", "ativo", "createdAt", "updatedAt"]
+    },
+    "Equipe": {
+      "title": "Equipe",
+      "description": "Equipe de serviço com chefe e subchefe opcionais.",
+      "type": "object",
+      "properties": {
+        "nome": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "chefe": { "type": "string", "maxLength": 120 },
+        "subchefe": { "type": "string", "maxLength": 120 },
+        "ativo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nome", "chefe", "subchefe", "ativo", "createdAt", "updatedAt"]
+    },
+    "Posto": {
+      "title": "Posto",
+      "description": "Posto de serviço extra.",
+      "type": "object",
+      "properties": {
+        "nome": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "descricao": { "type": "string", "maxLength": 500 },
+        "ativo": { "type": "boolean" },
+        "isRotina": { "type": "boolean", "description": "Identifica o posto como Rotina (prioridade Grupo ADM)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nome", "descricao", "ativo", "createdAt", "updatedAt"]
+    },
+    "CriterioPrioridade": {
+      "title": "CriterioPrioridade",
+      "description": "Critério de prioridade utilizado na distribuição das vagas extras.",
+      "type": "object",
+      "properties": {
+        "nome": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "chave": {
+          "type": "string",
+          "enum": [
+            "penalizacao_percentual",
+            "chefia_equipe"
+          ]
+        },
+        "peso": { "type": "number" },
+        "ordem": { "type": "number" },
+        "status": { "type": "string", "enum": ["ativo", "inativo"] },
+        "comportamento": { "type": "string", "enum": ["maior_melhor", "menor_melhor"] },
+        "descricao": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nome", "chave", "peso", "ordem", "status", "comportamento", "descricao", "createdAt", "updatedAt"]
+    },
+    "Servidor": {
+      "title": "Servidor",
+      "description": "Dados operacionais do servidor restritos a gestores.",
+      "type": "object",
+      "properties": {
+        "matricula": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "qra": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "unidadeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unidadeSigla": { "type": "string", "maxLength": 20 },
+        "equipeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "equipeNome": { "type": "string", "maxLength": 120 },
+        "penalizacao": { "type": "number" },
+        "extrasHistoricas": { "type": "number" },
+        "status": { "type": "string", "enum": ["ativo", "afastado", "ferias", "licenca", "suspenso", "inativo"] },
+        "inicioStatus": { "type": "string", "maxLength": 20 },
+        "prazoStatus": { "type": "string", "maxLength": 20 },
+        "isAdm": { "type": "boolean", "description": "Identifica servidor do Grupo ADM (prioridade em vagas de Rotina)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "matricula",
+        "nome",
+        "qra",
+        "unidadeId",
+        "unidadeSigla",
+        "equipeId",
+        "equipeNome",
+        "penalizacao",
+        "extrasHistoricas",
+        "status",
+        "inicioStatus",
+        "prazoStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServidorContato": {
+      "title": "ServidorContato",
+      "description": "Dados de contato PII do servidor.",
+      "type": "object",
+      "properties": {
+        "servidorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "telefone": { "type": "string", "maxLength": 40 },
+        "emailAnteriorVerificado": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["servidorId", "email", "telefone", "emailAnteriorVerificado", "createdAt", "updatedAt"]
+    },
+    "MatriculaLookup": {
+      "title": "MatriculaLookup",
+      "description": "Índice de validação pontual por matrícula (sem listagem) com hash de e-mail.",
+      "type": "object",
+      "properties": {
+        "servidorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matricula": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "qra": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "unidadeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unidadeSigla": { "type": "string", "maxLength": 20 },
+        "equipeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "equipeNome": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["ativo", "afastado", "ferias", "licenca", "suspenso", "inativo"] },
+        "emailHash": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "servidorId",
+        "matricula",
+        "qra",
+        "unidadeId",
+        "unidadeSigla",
+        "equipeId",
+        "equipeNome",
+        "status",
+        "emailHash",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QraLookup": {
+      "title": "QraLookup",
+      "description": "Índice de validação pontual por QRA (sem listagem e sem dados sensíveis).",
+      "type": "object",
+      "properties": {
+        "servidorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matricula": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "qra": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "unidadeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unidadeSigla": { "type": "string", "maxLength": 20 },
+        "equipeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "equipeNome": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["ativo", "afastado", "ferias", "licenca", "suspenso", "inativo"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "servidorId",
+        "matricula",
+        "qra",
+        "unidadeId",
+        "unidadeSigla",
+        "equipeId",
+        "equipeNome",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PendenciaCadastro": {
+      "title": "PendenciaCadastro",
+      "description": "Solicitação de inclusão cadastral e inscrição gerada quando a matrícula não existe.",
+      "type": "object",
+      "properties": {
+        "intersticioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matricula": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "qra": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "unidadeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unidadeSigla": { "type": "string", "maxLength": 20 },
+        "equipeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "equipeNome": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "telefone": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "pretensaoHoras": { "type": "number", "description": "Pretensão máxima de horas no interstício (1 a 96h)." },
+        "vagasIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["pendente", "aprovado", "rejeitado"] },
+        "uid": { "type": "string", "maxLength": 128 },
+        "observacaoGestor": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "intersticioId",
+        "matricula",
+        "nome",
+        "qra",
+        "unidadeId",
+        "unidadeSigla",
+        "equipeId",
+        "equipeNome",
+        "email",
+        "telefone",
+        "pretensaoHoras",
+        "vagasIds",
+        "status",
+        "uid",
+        "observacaoGestor",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Intersticio": {
+      "title": "Intersticio",
+      "description": "Período/ciclo de extras com janela de inscrições e controle de status.",
+      "type": "object",
+      "properties": {
+        "descricao": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "dataInicio": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "dataFim": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "aberturaInscricoes": { "type": "string", "minLength": 10, "maxLength": 30 },
+        "fechamentoInscricoes": { "type": "string", "minLength": 10, "maxLength": 30 },
+        "status": {
+          "type": "string",
+          "enum": ["criacao", "inscricoes_abertas", "inscricoes_encerradas", "distribuido"]
+        },
+        "destaqueVagasExtras": { "type": "number", "description": "Vagas extras acima da cota para servidores Destaque do Mês (0 a 20)." },
+        "destaqueMaxIndicacoesPorGestor": { "type": "number", "description": "Limite de indicações por gestor no formulário Destaque do Mês (1 a 50)." },
+        "destaqueFormularioAberto": { "type": "boolean", "description": "Define se o formulário externo Destaque do Mês está aberto." },
+        "admRestringirCotaJusta": { "type": "boolean", "description": "Se verdadeiro, restringe o Grupo ADM à cota justa + vagas bônus." },
+        "admVagasBonus": { "type": "number", "description": "Vagas bônus além da cota justa para o Grupo ADM quando restrito (0 a 20)." },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "descricao",
+        "dataInicio",
+        "dataFim",
+        "aberturaInscricoes",
+        "fechamentoInscricoes",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Vaga": {
+      "title": "Vaga",
+      "description": "Vaga de serviço extra vinculada a um interstício.",
+      "type": "object",
+      "properties": {
+        "intersticioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "data": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "postoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postoNome": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "horaInicial": { "type": "string", "minLength": 5, "maxLength": 10 },
+        "quantidadeHoras": { "type": "number" },
+        "quantidadeVagas": { "type": "number" },
+        "observacoes": { "type": "string", "maxLength": 500 },
+        "ativa": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "intersticioId",
+        "data",
+        "postoId",
+        "postoNome",
+        "horaInicial",
+        "quantidadeHoras",
+        "quantidadeVagas",
+        "observacoes",
+        "ativa",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Inscricao": {
+      "title": "Inscricao",
+      "description": "Inscrição de um servidor candidato em uma vaga do interstício com pretensão de horas.",
+      "type": "object",
+      "properties": {
+        "intersticioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vagaId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "servidorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "servidorNome": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "servidorQra": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "servidorMatricula": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "unidadeSigla": { "type": "string", "maxLength": 20 },
+        "equipeNome": { "type": "string", "maxLength": 120 },
+        "postoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postoNome": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "data": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "horaInicial": { "type": "string", "minLength": 5, "maxLength": 10 },
+        "quantidadeHoras": { "type": "number" },
+        "pretensaoHoras": { "type": "number", "description": "Pretensão máxima de horas no interstício (1 a 96h)." },
+        "prioridadePreferencia": { "type": "number" },
+        "codigoDesempate": { "type": "string", "minLength": 4, "maxLength": 32, "description": "Código aleatório único designado no ato da inscrição para desempate." },
+        "uid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["inscrito", "cancelado"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "intersticioId",
+        "vagaId",
+        "servidorId",
+        "servidorNome",
+        "servidorQra",
+        "servidorMatricula",
+        "unidadeSigla",
+        "equipeNome",
+        "postoId",
+        "postoNome",
+        "data",
+        "horaInicial",
+        "quantidadeHoras",
+        "pretensaoHoras",
+        "prioridadePreferencia",
+        "uid",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InscricaoResumo": {
+      "title": "InscricaoResumo",
+      "description": "Resumo não-PII de vagas selecionadas, pretensão e log de alterações por servidor em um interstício.",
+      "type": "object",
+      "properties": {
+        "intersticioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "servidorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vagasIds": { "type": "array" },
+        "pretensaoHoras": { "type": "number", "description": "Pretensão máxima de horas (1 a 96h)." },
+        "codigoDesempate": { "type": "string", "minLength": 4, "maxLength": 32, "description": "Código aleatório único designado no ato da inscrição para desempate." },
+        "historicoEdicoes": { "type": "array", "description": "Log de alterações da inscrição durante o período aberto (máximo 50 registros)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["intersticioId", "servidorId", "vagasIds", "pretensaoHoras", "createdAt", "updatedAt"]
+    },
+    "Alocacao": {
+      "title": "Alocacao",
+      "description": "Alocação de um servidor em um slot específico de uma vaga extra.",
+      "type": "object",
+      "properties": {
+        "intersticioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vagaId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotIndex": { "type": "number" },
+        "data": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "postoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postoNome": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "horaInicial": { "type": "string", "minLength": 5, "maxLength": 10 },
+        "quantidadeHoras": { "type": "number" },
+        "servidorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "servidorNome": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "servidorQra": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "servidorMatricula": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "unidadeSigla": { "type": "string", "maxLength": 20 },
+        "equipeNome": { "type": "string", "maxLength": 120 },
+        "origem": { "type": "string", "enum": ["automatica", "aut_adm", "aut_chefia", "aut_bonus", "manual_fracao", "ajuste_gestor", "troca"] },
+        "pontuacaoCalculada": { "type": "number" },
+        "observacaoAjuste": { "type": "string", "maxLength": 300 },
+        "publicada": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "intersticioId",
+        "vagaId",
+        "slotIndex",
+        "data",
+        "postoId",
+        "postoNome",
+        "horaInicial",
+        "quantidadeHoras",
+        "servidorId",
+        "servidorNome",
+        "servidorQra",
+        "servidorMatricula",
+        "unidadeSigla",
+        "equipeNome",
+        "origem",
+        "pontuacaoCalculada",
+        "observacaoAjuste",
+        "publicada",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HistoricoAjuste": {
+      "title": "HistoricoAjuste",
+      "description": "Registro auditável de ajustes manuais, frações atribuídas e trocas de postos.",
+      "type": "object",
+      "properties": {
+        "intersticioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tipo": { "type": "string", "enum": ["distribuicao_inicial", "atribuicao_fracao", "realocacao", "retirada", "troca_postos"] },
+        "resumo": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "autorEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["intersticioId", "tipo", "resumo", "autorEmail", "createdAt", "updatedAt"]
+    },
+    "IndicacaoDestaque": {
+      "title": "IndicacaoDestaque",
+      "description": "Indicação mensal de servidor ao grupo Destaque do Mês.",
+      "type": "object",
+      "properties": {
+        "intersticioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "servidorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "servidorNome": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "servidorQra": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "servidorMatricula": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "equipeNome": { "type": "string", "maxLength": 120 },
+        "gestorMatricula": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "gestorNome": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "gestorQra": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "gestorCargo": { "type": "string", "enum": ["Chefe de Equipe", "Subchefe", "Direção", "Encarregado de Setor"] },
+        "gestorSetor": { "type": "string", "maxLength": 120 },
+        "justificativa": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pendente", "aprovado", "rejeitado"] },
+        "uid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "intersticioId",
+        "servidorId",
+        "servidorNome",
+        "servidorQra",
+        "servidorMatricula",
+        "equipeNome",
+        "gestorMatricula",
+        "gestorNome",
+        "gestorQra",
+        "gestorCargo",
+        "gestorSetor",
+        "justificativa",
+        "status",
+        "uid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IndicacaoDestaqueResumo": {
+      "title": "IndicacaoDestaqueResumo",
+      "description": "Resumo não-PII de indicações enviadas por gestor em um interstício.",
+      "type": "object",
+      "properties": {
+        "intersticioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gestorMatriculaKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "indicadosMatriculas": { "type": "array" },
+        "indicadosLabels": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["intersticioId", "gestorMatriculaKey", "indicadosMatriculas", "indicadosLabels", "createdAt", "updatedAt"]
+    },
+    "UsuarioAutorizado": {
+      "title": "UsuarioAutorizado",
+      "description": "Conta Google autorizada a acessar o sistema, vinculada ao cadastro de um servidor e com limites de permissão.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "servidorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "servidorQra": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "servidorMatricula": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "servidorNome": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "papel": { "type": "string", "enum": ["administrador", "operador", "consulta"] },
+        "permissoes": { "type": "array", "description": "Seções permitidas no sistema." },
+        "ativo": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "uid", "servidorId", "servidorQra", "servidorMatricula", "servidorNome", "papel", "permissoes", "ativo", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LogAtividade": {
+      "title": "LogAtividade",
+      "description": "Registro imutável de auditoria das operações realizadas no sistema, vinculado ao servidor responsável.",
+      "type": "object",
+      "properties": {
+        "acao": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "modulo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entidadeTipo": { "type": "string", "maxLength": 60 },
+        "entidadeId": { "type": "string", "maxLength": 128 },
+        "descricao": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "responsavelUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "responsavelEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "responsavelServidorId": { "type": "string", "maxLength": 128 },
+        "responsavelQra": { "type": "string", "maxLength": 60 },
+        "responsavelMatricula": { "type": "string", "maxLength": 30 },
+        "responsavelNome": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["acao", "modulo", "entidadeTipo", "entidadeId", "descricao", "responsavelUid", "responsavelEmail", "responsavelServidorId", "responsavelQra", "responsavelMatricula", "responsavelNome", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Lista de administradores autorizados."
+    },
+    "/usuariosAutorizados/{authId}": {
+      "schema": { "$ref": "#/entities/UsuarioAutorizado" },
+      "description": "Contas Google autorizadas e suas permissões vinculadas aos servidores."
+    },
+    "/logsAtividade/{logId}": {
+      "schema": { "$ref": "#/entities/LogAtividade" },
+      "description": "Logs imutáveis de atividade vinculados ao servidor responsável."
+    },
+    "/unidades/{unidadeId}": {
+      "schema": { "$ref": "#/entities/Unidade" },
+      "description": "Cadastro de unidades."
+    },
+    "/equipes/{equipeId}": {
+      "schema": { "$ref": "#/entities/Equipe" },
+      "description": "Cadastro de equipes com chefe e subchefe."
+    },
+    "/postos/{postoId}": {
+      "schema": { "$ref": "#/entities/Posto" },
+      "description": "Cadastro de postos de serviço extra."
+    },
+    "/criteriosPrioridade/{criterioId}": {
+      "schema": { "$ref": "#/entities/CriterioPrioridade" },
+      "description": "Critérios de prioridade de distribuição."
+    },
+    "/servidores/{servidorId}": {
+      "schema": { "$ref": "#/entities/Servidor" },
+      "description": "Perfil operacional dos servidores restrito a gestores."
+    },
+    "/servidoresContato/{servidorId}": {
+      "schema": { "$ref": "#/entities/ServidorContato" },
+      "description": "Dados PII de contato dos servidores."
+    },
+    "/matriculasLookup/{matriculaKey}": {
+      "schema": { "$ref": "#/entities/MatriculaLookup" },
+      "description": "Consulta pontual por matrícula sem listagem para candidatos."
+    },
+    "/qrasLookup/{qraKey}": {
+      "schema": { "$ref": "#/entities/QraLookup" },
+      "description": "Consulta pontual por QRA sem listagem e sem dados sensíveis."
+    },
+    "/pendenciasCadastro/{pendenciaId}": {
+      "schema": { "$ref": "#/entities/PendenciaCadastro" },
+      "description": "Solicitações de cadastro pendentes de aprovação do gestor."
+    },
+    "/intersticios/{intersticioId}": {
+      "schema": { "$ref": "#/entities/Intersticio" },
+      "description": "Interstícios de serviço extra."
+    },
+    "/vagas/{vagaId}": {
+      "schema": { "$ref": "#/entities/Vaga" },
+      "description": "Vagas criadas para os interstícios."
+    },
+    "/inscricoes/{inscricaoId}": {
+      "schema": { "$ref": "#/entities/Inscricao" },
+      "description": "Inscrições dos candidatos nas vagas."
+    },
+    "/inscricoesResumo/{resumoId}": {
+      "schema": { "$ref": "#/entities/InscricaoResumo" },
+      "description": "Índice determinístico sem PII para o candidato consultar suas próprias opções."
+    },
+    "/alocacoes/{alocacaoId}": {
+      "schema": { "$ref": "#/entities/Alocacao" },
+      "description": "Alocações distribuídas e ajustadas."
+    },
+    "/historicoAjustes/{ajusteId}": {
+      "schema": { "$ref": "#/entities/HistoricoAjuste" },
+      "description": "Trilha de auditoria de distribuição e ajustes."
+    },
+    "/indicacoesDestaque/{indicacaoId}": {
+      "schema": { "$ref": "#/entities/IndicacaoDestaque" },
+      "description": "Indicações mensais ao grupo Destaque do Mês."
+    },
+    "/indicacoesDestaqueResumo/{resumoId}": {
+      "schema": { "$ref": "#/entities/IndicacaoDestaqueResumo" },
+      "description": "Controle não-PII de limite de indicações por gestor no ciclo."
+    }
+  }
+}
